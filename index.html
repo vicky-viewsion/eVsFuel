@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>eVsFuel — Fahrzeugkostenvergleich</title>
+<link rel="icon" href="data:,"><meta name="description" content="eVsFuel — Kostenvergleich Elektro vs Verbrenner">
+<style>
+:root{--bg:#0f1724;--card:#0b1220;--muted:#9aa4b2;--accent:#22c55e}
+html,body{height:100%;margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,'Helvetica Neue',Arial;background:linear-gradient(180deg,#071022 0%,#07162a 100%);color:#e6eef6}
+.app{max-width:980px;margin:0 auto;padding:12px}
+.header{display:flex;align-items:center;gap:12px}
+.hamb{width:36px;height:36px;border-radius:8px;background:#0b1220;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.title{font-weight:700;font-size:18px}
+.card{background:rgba(255,255,255,0.03);padding:12px;border-radius:10px;margin-top:12px}
+.controls{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+.col{flex:1;min-width:220px}
+.tabbar{display:flex;gap:8px;margin-top:12px}
+.tab{padding:8px 10px;background:rgba(255,255,255,0.02);border-radius:8px;cursor:pointer}
+.tab.active{background:linear-gradient(90deg,#0b1220,#0f1a2a);box-shadow:0 2px 8px rgba(0,0,0,0.4)}
+.footer{margin-top:14px;color:var(--muted);font-size:13px}
+.slider{width:100%}
+.list-row{display:flex;justify-content:space-between;align-items:center;margin:6px 0}
+.small{font-size:13px;color:var(--muted)}
+.canvas-wrap{height:260px}
+@media(min-width:900px){.canvas-wrap{height:360px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="header">
+    <div class="hamb" id="menuBtn">☰</div>
+    <div class="title">eVsFuel</div>
+    <div style="margin-left:auto" class="small">Mobile‑first PWA — Alpha</div>
+  </div>
+
+  <div class="card">
+    <div class="canvas-wrap"><canvas id="tcoChart"></canvas></div>
+    <div class="controls">
+      <div class="col">
+        <div class="list-row"><div>Jährliche Laufleistung</div><div class="small" id="mileageVal">15.000 km</div></div>
+        <input type="range" id="mileage" class="slider" min="5000" max="50000" step="500" value="15000">
+
+        <div class="list-row"><div>Haltedauer</div><div class="small" id="yearsVal">5 Jahre</div></div>
+        <input type="range" id="years" class="slider" min="1" max="15" step="1" value="5">
+      </div>
+
+      <div class="col">
+        <div class="tabbar" id="vehicleTabs"></div>
+        <div style="margin-top:10px" id="vehicleForm"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">Speichern/Export über Menü • Diagramm aktualisiert in Echtzeit</div>
+</div>
+
+<!-- Libraries -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+// Minimal data & UI
+const defaults = {
+  mileage:15000, years:5,
+  vehicles: [
+    {id:1,type:'EV',name:'VW ID.4',price:42000,consumption_kwh:18,battery_kwh:77,service:400,insurance:800,depr_rate:0.18},
+    {id:2,type:'ICE',name:'VW Golf',price:30000,consumption_l:6.5,fuel_price:1.8,service:500,insurance:700,depr_rate:0.15}
+  ]
+}
+let state = JSON.parse(localStorage.getItem('eVsFuel_state')||'null')||defaults
+// UI refs
+const mileage = document.getElementById('mileage'), mileageVal=document.getElementById('mileageVal')
+const years = document.getElementById('years'), yearsVal=document.getElementById('yearsVal')
+const tabs = document.getElementById('vehicleTabs'), form = document.getElementById('vehicleForm')
+
+// Chart
+const ctx = document.getElementById('tcoChart').getContext('2d')
+let chart = new Chart(ctx,{type:'line',data:{labels:[],datasets:[]},options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},scales:{y:{title:{display:true,text:'Kosten (EUR)'}}}}})
+
+function save(){localStorage.setItem('eVsFuel_state',JSON.stringify(state))}
+
+function fmt(n){return n.toLocaleString('de-DE',{style:'currency',currency:'EUR',maximumFractionDigits:0})}
+
+function rebuildTabs(){tabs.innerHTML=''; state.vehicles.forEach((v,i)=>{
+  const b=document.createElement('button');b.className='tab'+(i===0?' active':'');b.textContent=v.name; b.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));b.classList.add('active');renderForm(i)};tabs.appendChild(b)
+})}
+
+function renderForm(idx){const v=state.vehicles[idx]; form.innerHTML=''
+  const title=document.createElement('div');title.textContent=v.name;title.style.fontWeight=700; form.appendChild(title)
+  const rows = [
+    {label:'Anschaffung',key:'price',min:5000,max:150000,step:500},
+    {label:'Versicherung/Jahr',key:'insurance',min:0,max:5000,step:10},
+    {label:'Wartung/Jahr',key:'service',min:0,max:3000,step:10}
+  ]
+  rows.forEach(r=>{
+    const div=document.createElement('div');div.className='list-row'
+    const lbl=document.createElement('div');lbl.textContent=r.label
+    const val=document.createElement('div');val.className='small';val.id='v_'+r.key; val.textContent=v[r.key]
+    div.appendChild(lbl);div.appendChild(val); form.appendChild(div)
+    const inp=document.createElement('input');inp.type='range';inp.min=r.min;inp.max=r.max;inp.step=r.step;inp.value=v[r.key];inp.oninput=e=>{v[r.key]=Number(e.target.value);document.getElementById('v_'+r.key).textContent=v[r.key];draw();save()}
+    form.appendChild(inp)
+  })
+}
+
+function computeTCO(v){const yearsN=state.years; const mileageN=state.mileage; let res=[]
+  for(let y=1;y<=yearsN;y++){
+    // depreciation: geometric approx
+    const age=y; const depr = v.depr_rate || 0.15; const rem = v.price * Math.pow(1-depr, age)
+    // running costs
+    const insurance = (v.insurance||0); const service = (v.service||0)
+    let fuel=0
+    if(v.type==='EV'){ fuel = (v.consumption_kwh||15)/100 * mileageN * (state.kwh||0.30) }
+    else { fuel = (v.consumption_l||6)/100 * mileageN * (v.fuel_price||state.fuel_price||1.80) }
+    const cum = (v.price - rem) + (insurance+service + fuel)*y
+    res.push(Math.round(cum))
+  }
+  return res
+}
+
+function draw(){ // update chart
+  chart.data.labels = Array.from({length:state.years},(_,i)=> (i+1)+'J')
+  chart.data.datasets = state.vehicles.map((v,idx)=>({label:v.name,data:computeTCO(v),borderColor: idx===0?'#22c55e':'#60a5fa',backgroundColor:'transparent'}))
+  chart.update()
+}
+
+// init
+mileage.value=state.mileage;mileageVal.textContent=state.mileage.toLocaleString('de-DE')+' km'
+years.value=state.years;yearsVal.textContent=state.years+' Jahre'
+
+mileage.oninput=e=>{state.mileage=Number(e.target.value);mileageVal.textContent=state.mileage.toLocaleString('de-DE')+' km'; draw(); save()}
+years.oninput=e=>{state.years=Number(e.target.value);yearsVal.textContent=state.years+' Jahre'; draw(); save()}
+
+rebuildTabs(); renderForm(0); draw();
+
+// PWA (basic)
+if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{})}
+</script>
+</body>
+</html>
